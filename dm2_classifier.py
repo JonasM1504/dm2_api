@@ -1,77 +1,86 @@
+"""
+Treina e salva os modelos de predição de risco de DM2.
+Dataset: Pima Indians Diabetes Database (UCI / Kaggle — 768 registros reais)
+Execute este script antes de rodar a API.
+"""
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score
-import joblib # Para salvar e carregar modelos
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import Pipeline
+import joblib
 
-# O trabalho menciona o Pima Indians Diabetes Database.
-# Você precisará baixar o arquivo CSV ou simulá-lo.
-# Se for simular, pode usar dados fictícios por enquanto.
+DATASET_URL = (
+    'https://raw.githubusercontent.com/jbrownlee/Datasets/master/'
+    'pima-indians-diabetes.data.csv'
+)
 
-# --- Simulação de Dados (Substitua pela sua carga de dados real) ---
+COLUMNS = [
+    'Pregnancies', 'Glucose', 'BloodPressure', 'SkinThickness',
+    'Insulin', 'BMI', 'DiabetesPedigreeFunction', 'Age', 'Outcome'
+]
+
+FEATURES = ['Pregnancies', 'Glucose', 'BloodPressure', 'BMI', 'Age']
+TARGET = 'Outcome'
+
+
 def load_data():
-    # Colunas conforme o Pima Indians:
-    # Pregnancies, Glucose, BloodPressure, SkinThickness, Insulin, BMI,
-    # DiabetesPedigreeFunction, Age, Outcome (0 ou 1)
-    
-    # URL para o dataset (se for carregar da web):
-    # url = "https://raw.githubusercontent.com/jbrownlee/Datasets/master/pima-indians-diabetes.data.csv"
-    # col_names = ['Pregnancies', 'Glucose', 'BloodPressure', 'SkinThickness', 'Insulin', 'BMI', 'DPF', 'Age', 'Outcome']
-    # data = pd.read_csv(url, header=None, names=col_names)
-    
-    # Criando dados fictícios para demonstração
-    print("Carregando dados fictícios para demonstração...")
-    data = {
-        'Pregnancies': [1, 5, 2, 8, 0],
-        'Glucose': [148, 183, 89, 197, 120],
-        'BloodPressure': [72, 64, 66, 70, 80],
-        'BMI': [33.6, 23.3, 28.1, 45.8, 26.5],
-        'Age': [50, 35, 25, 33, 22],
-        'Outcome': [1, 0, 0, 1, 0] # 1: DM2, 0: Não DM2
-    }
-    df = pd.DataFrame(data)
+    print("Baixando dataset Pima Indians Diabetes (768 registros reais)...")
+    df = pd.read_csv(DATASET_URL, header=None, names=COLUMNS)
+    print(f"Dataset carregado: {len(df)} registros | {df[TARGET].sum()} positivos para DM2 ({df[TARGET].mean()*100:.1f}%)")
     return df
 
-def train_and_save_models(df):
-    # Selecionar variáveis clínicas e demográficas
-    features = ['Pregnancies', 'Glucose', 'BloodPressure', 'BMI', 'Age']
-    X = df[features]
-    y = df['Outcome']
 
-    # Divisão treino/teste
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=42)
-
-    # 1. Regressão Logística
-    print("Treinando Regressão Logística...")
-    model_lr = LogisticRegression(solver='liblinear')
-    model_lr.fit(X_train, y_train)
-    
-    # Salvar o modelo
-    joblib.dump(model_lr, 'model_lr.pkl')
-    print("Modelo de Regressão Logística salvo como 'model_lr.pkl'")
-    
-    # Avaliação (Opcional, apenas para ver a acurácia)
-    y_pred_lr = model_lr.predict(X_test)
-    print(f"Acurácia LR: {accuracy_score(y_test, y_pred_lr):.2f}")
+def print_metrics(name, y_test, y_pred, y_prob):
+    print(f"\n  [{name}]")
+    print(f"  Acuracia:  {accuracy_score(y_test, y_pred):.4f}")
+    print(f"  Precisao:  {precision_score(y_test, y_pred):.4f}")
+    print(f"  Recall:    {recall_score(y_test, y_pred):.4f}")
+    print(f"  F1-Score:  {f1_score(y_test, y_pred):.4f}")
+    print(f"  ROC-AUC:   {roc_auc_score(y_test, y_prob):.4f}")
 
 
-    # 2. Random Forest
-    print("\nTreinando Random Forest...")
-    model_rf = RandomForestClassifier(n_estimators=100, random_state=42)
-    model_rf.fit(X_train, y_train)
-    
-    # Salvar o modelo
-    joblib.dump(model_rf, 'model_rf.pkl')
-    print("Modelo Random Forest salvo como 'model_rf.pkl'")
-    
-    # Avaliação (Opcional)
-    y_pred_rf = model_rf.predict(X_test)
-    print(f"Acurácia RF: {accuracy_score(y_test, y_pred_rf):.2f}")
+def train():
+    df = load_data()
 
-    print("\nTreinamento concluído e modelos salvos.")
+    X = df[FEATURES]
+    y = df[TARGET]
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=y
+    )
+    print(f"\nDivisao: {len(X_train)} treino / {len(X_test)} teste")
+
+    # Regressao Logistica com normalizacao via Pipeline
+    lr_pipeline = Pipeline([
+        ('scaler', StandardScaler()),
+        ('model', LogisticRegression(max_iter=1000, random_state=42)),
+    ])
+    lr_pipeline.fit(X_train, y_train)
+    print_metrics(
+        'Regressao Logistica',
+        y_test,
+        lr_pipeline.predict(X_test),
+        lr_pipeline.predict_proba(X_test)[:, 1],
+    )
+
+    # Random Forest
+    rf_model = RandomForestClassifier(n_estimators=100, random_state=42)
+    rf_model.fit(X_train, y_train)
+    print_metrics(
+        'Random Forest',
+        y_test,
+        rf_model.predict(X_test),
+        rf_model.predict_proba(X_test)[:, 1],
+    )
+
+    joblib.dump(lr_pipeline, 'model_lr.pkl')
+    joblib.dump(rf_model, 'model_rf.pkl')
+    print("\nModelos salvos: model_lr.pkl e model_rf.pkl")
+    print("Inicie a API com: python api_web.py")
 
 
 if __name__ == '__main__':
-    data_df = load_data()
-    train_and_save_models(data_df)
+    train()
